@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { supabase } from "../lib/supabase"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, Link } from "react-router-dom"
 
 function Signup() {
   const navigate = useNavigate()
@@ -26,7 +26,6 @@ function Signup() {
     setLoading(true)
     setError("")
 
-    // Step 1: Create login account (Supabase Auth)
     const { data, error: signUpError } = await supabase.auth.signUp({
       email: formData.email.trim(),
       password: formData.password,
@@ -38,9 +37,8 @@ function Signup() {
       return
     }
 
-    // Step 2: Save extra details in "profiles" table
     const { error: profileError } = await supabase.from("profiles").insert({
-      id: data.user.id, // links profile to auth account
+      id: data.user.id,
       full_name: formData.fullName.trim(),
       role: formData.role.trim(),
       id_number: formData.idNumber.trim(),
@@ -56,103 +54,117 @@ function Signup() {
     }
 
     setLoading(false)
-    alert("Signup successful! Please login.")
     navigate("/login")
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white p-8 rounded-lg shadow-md w-full max-w-md flex flex-col gap-4"
-      >
-        <h1 className="text-2xl font-bold text-green-600 text-center">
-          Create Account
-        </h1>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50 flex items-center justify-center p-4 py-10">
+      <div className="w-full max-w-md animate-fade-in-up">
+        <div className="flex flex-col items-center mb-6">
+          <div className="bg-indigo-600 w-14 h-14 rounded-2xl mb-3 flex items-center justify-center text-2xl shadow-lg shadow-indigo-200">
+            📝
+          </div>
+          <h1 className="text-2xl font-bold text-slate-800">Create Account</h1>
+          <p className="text-sm text-slate-500">Join EduVoice AI</p>
+        </div>
 
-        {error && (
-          <p className="text-red-600 text-sm bg-red-50 p-2 rounded">{error}</p>
-        )}
-
-        <input
-          type="text"
-          name="fullName"
-          placeholder="Full Name"
-          value={formData.fullName}
-          onChange={handleChange}
-          required
-          className="border p-2 rounded"
-        />
-
-        <select
-          name="role"
-          value={formData.role}
-          onChange={handleChange}
-          className="border p-2 rounded"
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white p-8 rounded-2xl shadow-xl shadow-slate-200/50 flex flex-col gap-4 border border-slate-100"
         >
-          <option value="student">Student</option>
-          <option value="teacher">Teacher</option>
-        </select>
+          {error && (
+            <p className="text-rose-600 text-sm bg-rose-50 p-3 rounded-lg animate-fade-in">
+              {error}
+            </p>
+          )}
 
-        <input
-          type="text"
-          name="idNumber"
-          placeholder="Roll Number / Employee ID"
-          value={formData.idNumber}
-          onChange={handleChange}
-          required
-          className="border p-2 rounded"
-        />
+          <input
+            type="text"
+            name="fullName"
+            placeholder="Full Name"
+            value={formData.fullName}
+            onChange={handleChange}
+            required
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
 
-        <input
-          type="text"
-          name="department"
-          placeholder="Department"
-          value={formData.department}
-          onChange={handleChange}
-          required
-          className="border p-2 rounded"
-        />
+          <select
+            name="role"
+            value={formData.role}
+            onChange={handleChange}
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition bg-white"
+          >
+            <option value="student">Student</option>
+            <option value="teacher">Teacher</option>
+          </select>
 
-        <input
-          type="email"
-          name="email"
-          placeholder="Official Email"
-          value={formData.email}
-          onChange={handleChange}
-          required
-          className="border p-2 rounded"
-        />
+          <input
+            type="text"
+            name="idNumber"
+            placeholder="Roll Number / Employee ID"
+            value={formData.idNumber}
+            onChange={handleChange}
+            required
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
 
-        <input
-          type="text"
-          name="phone"
-          placeholder="Phone Number"
-          value={formData.phone}
-          onChange={handleChange}
-          required
-          className="border p-2 rounded"
-        />
+          <input
+            type="text"
+            name="department"
+            placeholder="Department"
+            value={formData.department}
+            onChange={handleChange}
+            required
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
 
-        <input
-          type="password"
-          name="password"
-          placeholder="Password"
-          value={formData.password}
-          onChange={handleChange}
-          required
-          minLength={6}
-          className="border p-2 rounded"
-        />
+          <input
+            type="email"
+            name="email"
+            placeholder="Official Email"
+            value={formData.email}
+            onChange={handleChange}
+            required
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="bg-green-600 text-white p-2 rounded hover:bg-green-700"
-        >
-          {loading ? "Creating Account..." : "Sign Up"}
-        </button>
-      </form>
+          <input
+            type="text"
+            name="phone"
+            placeholder="Phone Number"
+            value={formData.phone}
+            onChange={handleChange}
+            required
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
+
+          <input
+            type="password"
+            name="password"
+            placeholder="Password"
+            value={formData.password}
+            onChange={handleChange}
+            required
+            minLength={6}
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="bg-indigo-600 text-white py-2.5 rounded-xl font-medium hover:bg-indigo-700 active:scale-95 transition-all disabled:opacity-60 shadow-md shadow-indigo-200"
+          >
+            {loading ? "Creating Account..." : "Sign Up"}
+          </button>
+
+          <p className="text-sm text-center text-slate-500">
+            Already have an account?{" "}
+            <Link to="/login" className="text-indigo-600 font-medium hover:underline">
+              Login
+            </Link>
+          </p>
+        </form>
+      </div>
     </div>
   )
 }

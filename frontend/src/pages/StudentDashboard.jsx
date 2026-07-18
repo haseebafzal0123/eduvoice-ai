@@ -71,105 +71,136 @@ function StudentDashboard() {
     if (c.verdict === "true") {
       return {
         text: "Your complaint was investigated and found VALID. Action has been taken.",
-        style: "bg-green-50 text-green-700",
+        style: "bg-green-50 text-green-700 border-l-4 border-green-500",
       }
     }
     if (c.verdict === "false") {
       return {
         text: "Your complaint was investigated and found FALSE. This has been recorded on your account. Repeated false complaints may lead to disciplinary action.",
-        style: "bg-red-50 text-red-700",
+        style: "bg-red-50 text-red-700 border-l-4 border-red-500",
       }
     }
     return {
       text: "Your complaint has been resolved.",
-      style: "bg-gray-50 text-gray-700",
+      style: "bg-gray-50 text-gray-700 border-l-4 border-gray-400",
     }
   }
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p>Loading...</p>
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+          <p className="text-gray-500 text-sm">Loading your dashboard...</p>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 p-6">
-      <div className="max-w-3xl mx-auto">
+    <div className="min-h-screen bg-slate-50 p-4 md:p-6">
+      <div className="max-w-3xl mx-auto animate-fade-in-up">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold text-blue-600">
-            Welcome, {userName}
-          </h1>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800">Hi, {userName}</h1>
+            <p className="text-sm text-gray-500">Student Dashboard</p>
+          </div>
           <button
             onClick={handleLogout}
-            className="text-sm bg-red-100 text-red-700 px-3 py-1 rounded"
+            className="text-sm bg-white border border-red-200 text-red-600 px-4 py-2 rounded-lg hover:bg-red-50 transition-all"
           >
             Logout
           </button>
         </div>
 
         {falseCount > 0 && (
-          <div className="bg-red-100 text-red-700 text-sm p-3 rounded mb-4">
-            Warning: You have {falseCount} false complaint(s) on record. Please file complaints responsibly to avoid disciplinary action.
+          <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-4 rounded-xl mb-5 flex items-start gap-2">
+            <span className="text-lg">warning</span>
+            <span>
+              You have <strong>{falseCount}</strong> false complaint
+              {falseCount > 1 ? "s" : ""} on record. Please file complaints
+              responsibly to avoid disciplinary action.
+            </span>
           </div>
         )}
 
         <Link
           to="/file-complaint"
-          className="inline-block bg-blue-600 text-white px-4 py-2 rounded mb-6 hover:bg-blue-700"
+          className="inline-flex items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl mb-6 hover:bg-indigo-700 active:scale-95 transition-all shadow-md shadow-indigo-200"
         >
-          + File New Complaint
+          <span className="text-lg">+</span> File New Complaint
         </Link>
 
-        <div className="bg-white rounded-lg shadow p-4">
-          <h2 className="text-lg font-semibold mb-3">Your Complaints</h2>
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+          <h2 className="text-lg font-semibold mb-4 text-gray-800">Your Complaints</h2>
 
           {complaints.length === 0 ? (
-            <p className="text-gray-500 text-sm">
-              You haven't filed any complaints yet.
-            </p>
+            <div className="text-center py-10 text-gray-400">
+              <p className="text-sm">You haven't filed any complaints yet.</p>
+            </div>
           ) : (
             <div className="flex flex-col gap-3">
-              {complaints.map((c) => {
+              {complaints.map(function (c) {
                 const verdict = getVerdictInfo(c)
                 return (
-                  <div key={c.id} className="border rounded p-3 flex flex-col gap-1">
+                  <div
+                    key={c.id}
+                    className="border border-gray-100 rounded-xl p-4 flex flex-col gap-2 hover:shadow-md transition-shadow"
+                  >
                     <div className="flex justify-between items-center">
-                      <span className="font-medium">{c.category}</span>
-                      <span className={`text-xs px-2 py-1 rounded ${statusColor(c.status)}`}>
+                      <span className="font-medium text-gray-800">{c.category}</span>
+                      <span
+                        className={
+                          "text-xs px-2.5 py-1 rounded-full font-medium " +
+                          statusColor(c.status)
+                        }
+                      >
                         {c.status}
                       </span>
                     </div>
-                    <p className="text-sm text-gray-600">
+                    <p className="text-sm text-gray-500">
                       Against: {c.teacher_name} ({c.department})
                     </p>
-                    <p className="text-sm text-gray-800">{c.original_text}</p>
+                    <p className="text-sm text-gray-700">{c.original_text}</p>
 
-                    {c.teacher_response && (
-                      <div className="bg-purple-50 p-2 rounded text-xs mt-1">
-                        <strong>Teacher's Response:</strong> {c.teacher_response}
+                    {c.evidence_url ? (
+                      <button
+                        onClick={() => window.open(c.evidence_url, "_blank")}
+                        className="text-xs text-indigo-600 underline bg-transparent border-0 p-0 cursor-pointer"
+                      >
+                        View Evidence
+                      </button>
+                    ) : null}
+
+                    {c.teacher_response ? (
+                      <div className="bg-purple-50 p-3 rounded-lg text-xs">
+                        <strong className="text-purple-700">Teacher's Response:</strong>{" "}
+                        <span className="text-purple-600">{c.teacher_response}</span>
                       </div>
-                    )}
+                    ) : null}
 
-                    {verdict && (
-                      <div className={`p-2 rounded text-xs mt-1 ${verdict.style}`}>
+                    {verdict ? (
+                      <div className={"p-3 rounded-lg text-xs " + verdict.style}>
                         {verdict.text}
                       </div>
-                    )}
+                    ) : null}
 
-                    <p className="text-xs text-gray-400">
-                      {new Date(c.created_at).toLocaleDateString()}
-                    </p>
+                    <div className="flex justify-between items-center mt-1">
+                      <p className="text-xs text-gray-400">
+                        {new Date(c.created_at).toLocaleDateString()}
+                      </p>
 
-                    {c.status === "pending" && (
-                      <button
-                        onClick={() => handleDelete(c.id)}
-                        className="text-xs text-red-600 underline self-start mt-1"
-                      >
-                        Delete Complaint
-                      </button>
-                    )}
+                      {c.status === "pending" ? (
+                        <button
+                          onClick={function () {
+                            handleDelete(c.id)
+                          }}
+                          className="text-xs text-red-500 hover:text-red-700 hover:underline transition-colors"
+                        >
+                          Delete
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 )
               })}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { supabase } from "../lib/supabase"
 import { useNavigate } from "react-router-dom"
-import { rewriteComplaint, detectPriority } from "../lib/ai"
+import { processComplaint } from "../lib/ai"
 
 const categories = [
   "Teacher Behavior",
@@ -20,6 +20,7 @@ function ComplaintForm() {
   const [error, setError] = useState("")
   const [success, setSuccess] = useState(false)
   const [teachers, setTeachers] = useState([])
+  const [evidenceFile, setEvidenceFile] = useState(null)
 
   const [formData, setFormData] = useState({
     teacherId: "",
@@ -50,6 +51,20 @@ function ComplaintForm() {
     setFormData({ ...formData, [e.target.name]: e.target.value })
   }
 
+  const handleFileChange = (e) => {
+    const file = e.target.files[0]
+    if (file) {
+      // 5MB size limit check
+      if (file.size > 5 * 1024 * 1024) {
+        setError("File size must be less than 5MB.")
+        e.target.value = ""
+        return
+      }
+      setEvidenceFile(file)
+      setError("")
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setLoading(true)
@@ -65,16 +80,36 @@ function ComplaintForm() {
 
     const selectedTeacher = teachers.find((t) => t.id === formData.teacherId)
 
-    const aiRewritten = await rewriteComplaint(
+    // Step 1: Agar file selected hai, pehle usay upload karo
+    let evidenceUrl = null
+    if (evidenceFile) {
+      const fileExt = evidenceFile.name.split(".").pop()
+      const fileName = `${userData.user.id}-${Date.now()}.${fileExt}`
+
+      const { error: uploadError } = await supabase.storage
+        .from("complaint-evidence")
+        .upload(fileName, evidenceFile)
+
+      if (uploadError) {
+        setError("File upload failed: " + uploadError.message)
+        setLoading(false)
+        return
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from("complaint-evidence")
+        .getPublicUrl(fileName)
+
+      evidenceUrl = publicUrlData.publicUrl
+    }
+
+    // Step 2: AI processing
+    const aiResult = await processComplaint(
       formData.originalText,
       formData.category
     )
 
-    const aiPriority = await detectPriority(
-      formData.originalText,
-      formData.category
-    )
-
+    // Step 3: Complaint insert karo
     const { error: insertError } = await supabase.from("complaints").insert({
       student_id: userData.user.id,
       teacher_id: formData.teacherId,
@@ -82,8 +117,9 @@ function ComplaintForm() {
       department: formData.department,
       category: formData.category,
       original_text: formData.originalText,
-      ai_rewritten_text: aiRewritten || formData.originalText,
-      priority: aiPriority,
+      ai_rewritten_text: aiResult.rewritten || formData.originalText,
+      priority: aiResult.priority,
+      evidence_url: evidenceUrl,
       status: "pending",
     })
 
@@ -102,6 +138,7 @@ function ComplaintForm() {
       category: categories[0],
       originalText: "",
     })
+    setEvidenceFile(null)
 
     setTimeout(() => {
       navigate("/student-dashboard")
@@ -109,92 +146,116 @@ function ComplaintForm() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white p-8 rounded-lg shadow-md w-full max-w-lg flex flex-col gap-4"
-      >
-        <h1 className="text-2xl font-bold text-blue-600 text-center">
-          File a Complaint
-        </h1>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50 flex items-center justify-center p-4 py-10">
+      <div className="w-full max-w-lg animate-fade-in-up">
+        <div className="flex flex-col items-center mb-6">
+          <div className="bg-indigo-600 w-14 h-14 rounded-2xl mb-3 flex items-center justify-center text-2xl shadow-lg shadow-indigo-200">
+            📋
+          </div>
+          <h1 className="text-2xl font-bold text-slate-800">File a Complaint</h1>
+          <p className="text-sm text-slate-500">Your voice matters — use it responsibly</p>
+        </div>
 
-        {error && (
-          <p className="text-red-600 text-sm bg-red-50 p-2 rounded">{error}</p>
-        )}
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white p-8 rounded-2xl shadow-xl shadow-slate-200/50 flex flex-col gap-4 border border-slate-100"
+        >
+          {error && (
+            <p className="text-rose-600 text-sm bg-rose-50 p-3 rounded-lg animate-fade-in">
+              {error}
+            </p>
+          )}
 
-        {success && (
-          <p className="text-green-600 text-sm bg-green-50 p-2 rounded">
-            Complaint submitted successfully! Redirecting...
-          </p>
-        )}
+          {success && (
+            <p className="text-emerald-600 text-sm bg-emerald-50 p-3 rounded-lg animate-fade-in">
+              ✅ Complaint submitted successfully! Redirecting...
+            </p>
+          )}
 
-        {teachers.length === 0 ? (
-          <p className="text-sm text-yellow-700 bg-yellow-50 p-2 rounded">
-            No teachers found in the system yet. Ask a teacher to sign up
-            first.
-          </p>
-        ) : (
-          <select
-            name="teacherId"
-            value={formData.teacherId}
+          {teachers.length === 0 ? (
+            <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-lg">
+              No teachers found in the system yet. Ask a teacher to sign up first.
+            </p>
+          ) : (
+            <select
+              name="teacherId"
+              value={formData.teacherId}
+              onChange={handleChange}
+              required
+              className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition bg-white"
+            >
+              {teachers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.full_name} {t.department ? `(${t.department})` : ""}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <input
+            type="text"
+            name="department"
+            placeholder="Department (where issue occurred)"
+            value={formData.department}
             onChange={handleChange}
             required
-            className="border p-2 rounded"
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
+
+          <select
+            name="category"
+            value={formData.category}
+            onChange={handleChange}
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition bg-white"
           >
-            {teachers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.full_name} {t.department ? `(${t.department})` : ""}
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
               </option>
             ))}
           </select>
-        )}
 
-        <input
-          type="text"
-          name="department"
-          placeholder="Department (where issue occurred)"
-          value={formData.department}
-          onChange={handleChange}
-          required
-          className="border p-2 rounded"
-        />
+          <textarea
+            name="originalText"
+            placeholder="Describe your complaint in detail..."
+            value={formData.originalText}
+            onChange={handleChange}
+            required
+            rows={5}
+            className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+          />
 
-        <select
-          name="category"
-          value={formData.category}
-          onChange={handleChange}
-          className="border p-2 rounded"
-        >
-          {categories.map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
+          <div>
+            <label className="text-sm text-slate-600 mb-1 block">
+              Attach Evidence (optional — image or PDF, max 5MB)
+            </label>
+            <input
+              type="file"
+              accept="image/*,.pdf"
+              onChange={handleFileChange}
+              className="w-full border border-slate-200 px-4 py-2.5 rounded-xl text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:text-sm"
+            />
+            {evidenceFile && (
+              <p className="text-xs text-emerald-600 mt-1">
+                Selected: {evidenceFile.name}
+              </p>
+            )}
+          </div>
 
-        <textarea
-          name="originalText"
-          placeholder="Describe your complaint in detail..."
-          value={formData.originalText}
-          onChange={handleChange}
-          required
-          rows={5}
-          className="border p-2 rounded"
-        />
+          <p className="text-xs text-slate-400 bg-slate-50 p-3 rounded-lg">
+            ⚠️ False or malicious complaints will be investigated and may
+            result in disciplinary action against the complainant.
+          </p>
 
-        <p className="text-xs text-gray-500">
-          ⚠️ Note: False or malicious complaints will be investigated and may
-          result in disciplinary action against the complainant.
-        </p>
-
-        <button
-          type="submit"
-          disabled={loading || teachers.length === 0}
-          className="bg-blue-600 text-white p-2 rounded hover:bg-blue-700"
-        >
-          {loading ? "Submitting..." : "Submit Complaint"}
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={loading || teachers.length === 0}
+            className="bg-indigo-600 text-white py-2.5 rounded-xl font-medium hover:bg-indigo-700 active:scale-95 transition-all disabled:opacity-60 shadow-md shadow-indigo-200"
+          >
+            {loading ? "Submitting..." : "Submit Complaint"}
+          </button>
+        </form>
+      </div>
     </div>
   )
 }
