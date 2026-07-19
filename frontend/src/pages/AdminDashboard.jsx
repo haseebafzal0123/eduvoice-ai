@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react"
 import { supabase } from "../lib/supabase"
 import { useNavigate } from "react-router-dom"
+import { professionalizeNote } from "../lib/ai"
 
 function AdminDashboard() {
   const navigate = useNavigate()
   const [complaints, setComplaints] = useState([])
   const [studentsMap, setStudentsMap] = useState({})
   const [loading, setLoading] = useState(true)
+  const [teacherNoteDraft, setTeacherNoteDraft] = useState({})
+  const [studentNoteDraft, setStudentNoteDraft] = useState({})
+  const [sendingNote, setSendingNote] = useState({})
+  const [editingTeacherNote, setEditingTeacherNote] = useState({})
+  const [editingStudentNote, setEditingStudentNote] = useState({})
 
   useEffect(() => {
     loadComplaints()
@@ -28,8 +34,7 @@ function AdminDashboard() {
 
     const { data: profiles } = await supabase
       .from("profiles")
-      .select("id, full_name, false_complaint_count")
-      .eq("role", "student")
+      .select("id, full_name, false_complaint_count, warning_count")
 
     const map = {}
     if (profiles) {
@@ -100,12 +105,7 @@ function AdminDashboard() {
       .eq("id", id)
 
     if (verdict === "false") {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("false_complaint_count")
-        .eq("id", studentId)
-        .single()
-
+      const profile = studentsMap[studentId]
       const newCount = (profile && profile.false_complaint_count ? profile.false_complaint_count : 0) + 1
 
       await supabase
@@ -114,6 +114,87 @@ function AdminDashboard() {
         .eq("id", studentId)
     }
 
+    loadComplaints()
+  }
+
+  const sendTeacherNotice = async (complaint) => {
+    const raw = teacherNoteDraft[complaint.id]
+    if (!raw) return
+
+    setSendingNote(Object.assign({}, sendingNote, { [complaint.id + "-teacher"]: true }))
+
+    const professional = await professionalizeNote(raw, "teacher")
+
+    await supabase
+      .from("complaints")
+      .update({
+        admin_note_teacher: professional || raw,
+        notice_ack_teacher: false,
+      })
+      .eq("id", complaint.id)
+
+    // Increment teacher warning count only on first send (not resend)
+    if (!complaint.admin_note_teacher) {
+      const teacherProfile = studentsMap[complaint.teacher_id]
+      const newWarningCount = (teacherProfile && teacherProfile.warning_count ? teacherProfile.warning_count : 0) + 1
+
+      await supabase
+        .from("profiles")
+        .update({ warning_count: newWarningCount })
+        .eq("id", complaint.teacher_id)
+    }
+
+    setSendingNote(Object.assign({}, sendingNote, { [complaint.id + "-teacher"]: false }))
+    setTeacherNoteDraft(Object.assign({}, teacherNoteDraft, { [complaint.id]: "" }))
+    setEditingTeacherNote(Object.assign({}, editingTeacherNote, { [complaint.id]: false }))
+    loadComplaints()
+  }
+
+  const sendStudentNotice = async (complaint) => {
+    const raw = studentNoteDraft[complaint.id]
+    if (!raw) return
+
+    setSendingNote(Object.assign({}, sendingNote, { [complaint.id + "-student"]: true }))
+
+    const professional = await professionalizeNote(raw, "student")
+
+    await supabase
+      .from("complaints")
+      .update({
+        admin_note_student: professional || raw,
+        notice_ack_student: false,
+      })
+      .eq("id", complaint.id)
+
+    setSendingNote(Object.assign({}, sendingNote, { [complaint.id + "-student"]: false }))
+    setStudentNoteDraft(Object.assign({}, studentNoteDraft, { [complaint.id]: "" }))
+    setEditingStudentNote(Object.assign({}, editingStudentNote, { [complaint.id]: false }))
+    loadComplaints()
+  }
+
+  const startEditTeacherNote = (complaint) => {
+    setTeacherNoteDraft(Object.assign({}, teacherNoteDraft, { [complaint.id]: complaint.admin_note_teacher }))
+    setEditingTeacherNote(Object.assign({}, editingTeacherNote, { [complaint.id]: true }))
+  }
+
+  const startEditStudentNote = (complaint) => {
+    setStudentNoteDraft(Object.assign({}, studentNoteDraft, { [complaint.id]: complaint.admin_note_student }))
+    setEditingStudentNote(Object.assign({}, editingStudentNote, { [complaint.id]: true }))
+  }
+
+  const deleteTeacherNote = async (complaintId) => {
+    await supabase
+      .from("complaints")
+      .update({ admin_note_teacher: null, notice_ack_teacher: true })
+      .eq("id", complaintId)
+    loadComplaints()
+  }
+
+  const deleteStudentNote = async (complaintId) => {
+    await supabase
+      .from("complaints")
+      .update({ admin_note_student: null, notice_ack_student: true })
+      .eq("id", complaintId)
     loadComplaints()
   }
 
@@ -203,8 +284,14 @@ function AdminDashboard() {
           ) : (
             complaints.map(function (c) {
               const student = studentsMap[c.student_id]
+              const teacher = studentsMap[c.teacher_id]
               const falseCount = student && student.false_complaint_count ? student.false_complaint_count : 0
+              const teacherWarnings = teacher && teacher.warning_count ? teacher.warning_count : 0
               const duplicateCount = getDuplicateCount(c.teacher_id, c.category)
+              const isSendingTeacher = sendingNote[c.id + "-teacher"]
+              const isSendingStudent = sendingNote[c.id + "-student"]
+              const isEditingTeacher = editingTeacherNote[c.id]
+              const isEditingStudent = editingStudentNote[c.id]
 
               return (
                 <div
@@ -240,6 +327,11 @@ function AdminDashboard() {
 
                   <p className="text-sm text-slate-500 mb-1">
                     Against: <strong className="text-slate-700">{c.teacher_name}</strong> ({c.department})
+                    {teacherWarnings > 0 ? (
+                      <span className="ml-2 bg-amber-100 text-amber-700 px-2.5 py-1 rounded-full font-medium">
+                        {teacherWarnings} warning{teacherWarnings > 1 ? "s" : ""} on record
+                      </span>
+                    ) : null}
                   </p>
 
                   {duplicateCount > 1 ? (
@@ -263,10 +355,12 @@ function AdminDashboard() {
 
                   {c.evidence_url ? (
                     <button
-                      onClick={() => window.open(c.evidence_url, "_blank")}
+                      onClick={function () {
+                        window.open(c.evidence_url, "_blank")
+                      }}
                       className="text-xs text-indigo-600 underline mb-3 inline-block bg-transparent border-0 p-0 cursor-pointer"
                     >
-                      View Evidence
+                      View Evidence (Admin Only)
                     </button>
                   ) : null}
 
@@ -286,7 +380,7 @@ function AdminDashboard() {
                     </p>
                   ) : null}
 
-                  <div className="flex gap-2 flex-wrap">
+                  <div className="flex gap-2 flex-wrap mb-3">
                     <button
                       onClick={function () {
                         updateStatus(c.id, "investigating")
@@ -320,6 +414,152 @@ function AdminDashboard() {
                       Delete
                     </button>
                   </div>
+
+                  {c.verdict === "true" ? (
+                    <div className="border-t border-slate-100 pt-3 mt-2">
+                      {c.admin_note_teacher && !isEditingTeacher ? (
+                        <div>
+                          <div className="bg-amber-50 p-3 rounded-lg text-xs mb-2">
+                            <strong className="text-amber-700">Notice sent to teacher:</strong>{" "}
+                            <span className="text-amber-700">{c.admin_note_teacher}</span>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={function () {
+                                startEditTeacherNote(c)
+                              }}
+                              className="text-xs bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg hover:bg-slate-200"
+                            >
+                              Edit / Resend
+                            </button>
+                            <button
+                              onClick={function () {
+                                deleteTeacherNote(c.id)
+                              }}
+                              className="text-xs bg-rose-50 text-rose-600 px-3 py-1.5 rounded-lg hover:bg-rose-100"
+                            >
+                              Delete Notice
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <label className="text-xs font-medium text-slate-600">
+                            {isEditingTeacher
+                              ? "Edit notice to teacher (will be re-sent)"
+                              : "Send warning notice to teacher (AI will make it official)"}
+                          </label>
+                          <textarea
+                            placeholder="e.g. this complaint was found valid, please be careful next time..."
+                            rows={2}
+                            value={teacherNoteDraft[c.id] || ""}
+                            onChange={function (e) {
+                              setTeacherNoteDraft(
+                                Object.assign({}, teacherNoteDraft, { [c.id]: e.target.value })
+                              )
+                            }}
+                            className="border border-slate-200 p-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              onClick={function () {
+                                sendTeacherNotice(c)
+                              }}
+                              disabled={isSendingTeacher}
+                              className="text-xs bg-amber-600 text-white px-3 py-1.5 rounded-lg self-start hover:bg-amber-700 disabled:opacity-60"
+                            >
+                              {isSendingTeacher ? "Sending..." : "Send Notice to Teacher"}
+                            </button>
+                            {isEditingTeacher ? (
+                              <button
+                                onClick={function () {
+                                  setEditingTeacherNote(
+                                    Object.assign({}, editingTeacherNote, { [c.id]: false })
+                                  )
+                                }}
+                                className="text-xs bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg self-start hover:bg-slate-200"
+                              >
+                                Cancel
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {c.verdict === "false" ? (
+                    <div className="border-t border-slate-100 pt-3 mt-2">
+                      {c.admin_note_student && !isEditingStudent ? (
+                        <div>
+                          <div className="bg-rose-50 p-3 rounded-lg text-xs mb-2">
+                            <strong className="text-rose-700">Notice sent to student:</strong>{" "}
+                            <span className="text-rose-700">{c.admin_note_student}</span>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={function () {
+                                startEditStudentNote(c)
+                              }}
+                              className="text-xs bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg hover:bg-slate-200"
+                            >
+                              Edit / Resend
+                            </button>
+                            <button
+                              onClick={function () {
+                                deleteStudentNote(c.id)
+                              }}
+                              className="text-xs bg-rose-50 text-rose-600 px-3 py-1.5 rounded-lg hover:bg-rose-100"
+                            >
+                              Delete Notice
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <label className="text-xs font-medium text-slate-600">
+                            {isEditingStudent
+                              ? "Edit notice to student (will be re-sent)"
+                              : "Send warning notice to student (AI will make it official)"}
+                          </label>
+                          <textarea
+                            placeholder="e.g. this complaint was found false, this counts as a strike..."
+                            rows={2}
+                            value={studentNoteDraft[c.id] || ""}
+                            onChange={function (e) {
+                              setStudentNoteDraft(
+                                Object.assign({}, studentNoteDraft, { [c.id]: e.target.value })
+                              )
+                            }}
+                            className="border border-slate-200 p-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              onClick={function () {
+                                sendStudentNotice(c)
+                              }}
+                              disabled={isSendingStudent}
+                              className="text-xs bg-rose-600 text-white px-3 py-1.5 rounded-lg self-start hover:bg-rose-700 disabled:opacity-60"
+                            >
+                              {isSendingStudent ? "Sending..." : "Send Notice to Student"}
+                            </button>
+                            {isEditingStudent ? (
+                              <button
+                                onClick={function () {
+                                  setEditingStudentNote(
+                                    Object.assign({}, editingStudentNote, { [c.id]: false })
+                                  )
+                                }}
+                                className="text-xs bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg self-start hover:bg-slate-200"
+                              >
+                                Cancel
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               )
             })
