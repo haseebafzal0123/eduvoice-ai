@@ -12,6 +12,7 @@ const categories = [
   "Harassment",
   "Attendance Issues",
   "Hostel Problems",
+  "Other",
 ]
 
 function ComplaintForm() {
@@ -26,6 +27,7 @@ function ComplaintForm() {
     teacherId: "",
     department: "",
     category: categories[0],
+    otherCategory: "",
     originalText: "",
   })
 
@@ -104,10 +106,12 @@ function ComplaintForm() {
     }
 
     // Step 2: AI processing
-    const aiResult = await processComplaint(
-      formData.originalText,
-      formData.category
-    )
+    const finalCategory =
+      formData.category === "Other" && formData.otherCategory.trim()
+        ? formData.otherCategory.trim()
+        : formData.category
+
+    const aiResult = await processComplaint(formData.originalText, finalCategory)
 
     // Step 3: Complaint insert karo
     const { error: insertError } = await supabase.from("complaints").insert({
@@ -115,7 +119,7 @@ function ComplaintForm() {
       teacher_id: formData.teacherId,
       teacher_name: selectedTeacher ? selectedTeacher.full_name : "",
       department: formData.department,
-      category: formData.category,
+      category: finalCategory,
       original_text: formData.originalText,
       ai_rewritten_text: aiResult.rewritten || formData.originalText,
       priority: aiResult.priority,
@@ -136,6 +140,7 @@ function ComplaintForm() {
       teacherId: teachers.length > 0 ? teachers[0].id : "",
       department: "",
       category: categories[0],
+      otherCategory: "",
       originalText: "",
     })
     setEvidenceFile(null)
@@ -214,6 +219,18 @@ function ComplaintForm() {
               </option>
             ))}
           </select>
+
+          {formData.category === "Other" ? (
+            <input
+              type="text"
+              name="otherCategory"
+              placeholder="Please specify your complaint category"
+              value={formData.otherCategory}
+              onChange={handleChange}
+              required
+              className="w-full border border-slate-200 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+            />
+          ) : null}
 
           <textarea
             name="originalText"
